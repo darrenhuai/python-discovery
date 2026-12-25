@@ -1,0 +1,25 @@
+name: registry demo
+on: push
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        run: |
+          $key = "HKCU:\Software\Python"
+          New-Item "$key\Acme" -Force | Out-Null
+          $acl = Get-Acl "$key\Acme"
+          $acl.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new($env:USERNAME, "ReadKey", "Deny"))
+          Set-Acl "$key\Acme" $acl
+          New-Item "$key\PythonCore\3.99\InstallPath" -Force | Out-Null
+          Set-ItemProperty "$key\PythonCore\3.99\InstallPath" ExecutablePath (Get-Command python).Source
+          $repo = "git+https://github.com/darrenhuai/python-discovery"
+          foreach ($ref in "bd485c9", "fix/pep514-locked-key") {
+            python -m pip install -q --force-reinstall "$repo@$ref"
+            "=== $ref on $(python -V)"
+            python -m python_discovery._windows._pep514
+          }
+          exit 0
