@@ -1,0 +1,25 @@
+name: permission demo
+on: push
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13", "3.14"]
+    steps:
+      - run: |
+          py=$(ls -d /opt/hostedtoolcache/Python/${{ matrix.python }}*/x64/bin/python | tail -1)
+          main=bd485c9 fix=fix/unreachable-candidates repo=https://github.com/darrenhuai/python-discovery
+          mkdir -p demo/locked demo/bin && touch demo/locked/python
+          ln -s "$PWD/demo/locked/python" demo/bin/python3.99 && chmod 600 demo/locked
+          git clone -q -b "$fix" "$repo" src
+          for ref in "$main" "$fix"; do
+            "$py" -m venv "venv-$ref" && "venv-$ref/bin/pip" -q install "git+$repo@$ref" pytest pytest-mock packaging setuptools typing-extensions
+            echo "=== $ref on $("$py" -V)"
+            PATH="$PWD/demo/bin" "$PWD/venv-$ref/bin/python" -c 'from python_discovery import get_interpreter; print(get_interpreter("python3.99"))' 2>&1 | tail -1
+            (cd src && "../venv-$ref/bin/python" -m pytest -q -p no:cacheprovider -k "unsearchable" tests/python_discovery/test_discovery.py 2>&1 | grep -E "^(FAILED|ERROR)|passed|failed") || true
+          done
