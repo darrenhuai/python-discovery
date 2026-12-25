@@ -21,8 +21,9 @@ jobs:
           found = get_interpreter(platform.python_version(), predicate=not_a_venv)
           print(found and found.executable)
           PY
-          python -m venv venv
+          python3.13 -m venv venv
+          mkdir bin && ln -s "$(readlink -f "$(command -v python3.13)")" bin/python3.13
           for ref in bd485c9 fix/predicate-venv-base; do
             venv/bin/pip -q install --force-reinstall "git+https://github.com/darrenhuai/python-discovery@$ref"
-            echo "=== $ref"; venv/bin/python find.py
+            echo "=== $ref"; PATH="$PWD/bin" venv/bin/python find.py
           done
