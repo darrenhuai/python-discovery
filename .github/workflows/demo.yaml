@@ -1,0 +1,65 @@
+name: hinted venv demo
+on: push
+permissions:
+  contents: read
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          real=$(ls -d /opt/hostedtoolcache/Python/3.13*/x64/bin | tail -1)
+          "$real/python3.13" -m venv venv
+          "$real/python3.13" -m venv other
+          readlink -f venv/bin/python
+          # leave only python3.13, the layout "make altinstall" gives
+          sudo rm -f "$real/python" "$real/python3" "$real/python313"
+          ls -l "$real" | grep -i python
+          /usr/bin/python3 -m venv run
+          cat > find.py <<'PY'
+          import sys
+          from pathlib import Path
+          from python_discovery import get_interpreter, iter_interpreters
+
+          def not_a_venv(info):
+              return not (Path(info.executable).parent.parent / "pyvenv.cfg").exists()
+
+          def is_other(info):
+              return "/other/" in info.executable
+
+          venv, other = str(Path("venv/bin/python").absolute()), str(Path("other/bin/python").absolute())
+          show = lambda i: i and i.executable
+          print("get, base after hinted venv  :", show(get_interpreter("3.13", try_first_with=[venv], predicate=not_a_venv)))
+          print("iter, base after hinted venv :", [i.executable for i in iter_interpreters("3.13", try_first_with=[venv], predicate=not_a_venv)])
+          print("get, second hinted venv      :", show(get_interpreter("3.13", try_first_with=[venv, other], predicate=is_other)))
+          print("iter, second hinted venv     :", [i.executable for i in iter_interpreters("3.13", try_first_with=[venv, other], predicate=is_other)])
+          print("no hint                      :", show(get_interpreter("3.13", predicate=not_a_venv)))
+          PY
+          for ref in bd485c9 ee067d1 demo/predicate-hint-src; do
+            run/bin/pip -q install --force-reinstall "git+https://github.com/darrenhuai/python-discovery@$ref"
+            echo "=== $ref"; PATH="$real:/usr/bin:/bin" run/bin/python find.py
+          done
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: demo/predicate-hint-src
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: |
+          python -m pip -q install -U pip
+          python -m pip -q install -e . --group test
+          for ref in bd485c9 ee067d1 HEAD; do
+            git checkout -q $ref -- src/python_discovery/_discovery.py 2>/dev/null || git checkout -q demo/predicate-hint-src -- src/python_discovery/_discovery.py
+            echo "=== source $ref"; python -m pytest -q -p no:cacheprovider tests/python_discovery/test_discovery.py -k predicate 2>&1 | grep -E "^(FAILED|ERROR)|passed|failed" || true
+          done
+          git checkout -q HEAD -- . && git status --short
+          echo "=== full suite"; python -m pytest -q -p no:cacheprovider tests 2>&1 | grep -E "^(FAILED|ERROR)|passed|failed" || true
