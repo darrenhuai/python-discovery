@@ -1,0 +1,28 @@
+name: predicate demo
+on: push
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          bin=$(ls -d /opt/hostedtoolcache/Python/3.13*/x64/bin | tail -1)
+          export PATH="$bin:$PATH"
+          cat > find.py <<'PY'
+          import platform
+          from pathlib import Path
+          from python_discovery import get_interpreter
+
+          def not_a_venv(info):
+              return not (Path(info.executable).parent.parent / "pyvenv.cfg").exists()
+
+          found = get_interpreter(platform.python_version(), predicate=not_a_venv)
+          print(found and found.executable)
+          PY
+          python -m venv venv
+          for ref in bd485c9 fix/predicate-venv-base; do
+            venv/bin/pip -q install --force-reinstall "git+https://github.com/darrenhuai/python-discovery@$ref"
+            echo "=== $ref"; venv/bin/python find.py
+          done
